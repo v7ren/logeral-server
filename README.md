@@ -14,7 +14,7 @@ npm install
 npm run dev:all
 ```
 
-- Backend: https://3001.v7ren.com (production) or http://localhost:3001 (local)  
+- Backend: https://3001.v7ren.com  
 - Dashboard: https://3002.v7ren.com (production) or http://localhost:3002 (local)  
 
 See [docs/DOMAINS.md](../docs/DOMAINS.md) for the three-domain setup (v7ren.com, 3001.v7ren.com, 3002.v7ren.com).
@@ -42,7 +42,7 @@ cp .env.example .env
 python app.py
 ```
 
-Backend runs at **https://3001.v7ren.com** (production) or http://localhost:3001 (local). User apps set `NEXT_PUBLIC_AUTH_BASE_URL` to this URL.
+Backend runs at **https://3001.v7ren.com**. User apps set `NEXT_PUBLIC_AUTH_BASE_URL` to this URL.
 
 ## Scripts
 

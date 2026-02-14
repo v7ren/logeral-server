@@ -1,11 +1,11 @@
-# Run the Genin platform (full stack)
+# Run the Logeral platform (full stack)
 
 One-time setup, then one command to run backend + dashboard.
 
 ## 1. Backend (.env)
 
 ```bash
-cd genin-server/backend
+cd Logeral-server/backend
 cp .env.example .env
 ```
 
@@ -13,8 +13,8 @@ Edit `backend/.env` and set at least:
 
 - **FLASK_SECRET_KEY** – long random string (e.g. `openssl rand -hex 32`)
 - **FRONTEND_URL** – e.g. `https://v7ren.com` (user app) or `http://localhost:3000` (local)
-- **GENIN_PLATFORM_SECRET** – long random string (same as dashboard, for creating apps)
-- **GENIN_ENCRYPTION_KEY** (optional) – long random string to encrypt stored Google OAuth secrets (defaults to FLASK_SECRET_KEY)
+- **logeral_PLATFORM_SECRET** – long random string (same as dashboard, for creating apps)
+- **Logeral_ENCRYPTION_KEY** (optional) – long random string to encrypt stored Google OAuth secrets (defaults to FLASK_SECRET_KEY)
 
 Optional for global or Hosted Google OAuth:
 
@@ -23,33 +23,33 @@ Optional for global or Hosted Google OAuth:
 ## 2. Python backend deps
 
 ```bash
-cd genin-server/backend
+cd Logeral-server/backend
 pip install -r requirements.txt
 ```
 
 ## 3. Dashboard (.env.local)
 
 ```bash
-cd genin-server
+cd Logeral-server
 cp .env.example .env.local
 ```
 
 Edit `.env.local`:
 
-- **GENIN_BACKEND_URL** – `https://3001.v7ren.com`
-- **NEXT_PUBLIC_GENIN_BACKEND_URL** – `https://3001.v7ren.com` (for app settings page)
-- **GENIN_PLATFORM_SECRET** – same value as in `backend/.env`
+- **logeral_BACKEND_URL** – `https://3001.v7ren.com`
+- **NEXT_PUBLIC_logeral_BACKEND_URL** – `https://3001.v7ren.com` (for app settings page)
+- **logeral_PLATFORM_SECRET** – same value as in `backend/.env`
 
 ## 4. Run everything
 
-From **genin-server** root:
+From **Logeral-server** root:
 
 ```bash
 npm install
 npm run dev:all
 ```
 
-- Backend: https://3001.v7ren.com (production) or http://localhost:3001 (local)  
+- Backend: https://3001.v7ren.com  
 - Dashboard: https://3002.v7ren.com (production) or http://localhost:3002 (local)  
 
 Or run separately:
@@ -66,6 +66,6 @@ Or run separately:
 
 ## 6. Stored Google OAuth (encryption)
 
-- Google client **secret** is encrypted at rest with **Fernet** (AES + HMAC) using **GENIN_ENCRYPTION_KEY** (or FLASK_SECRET_KEY).
+- Google client **secret** is encrypted at rest with **Fernet** (AES + HMAC) using **Logeral_ENCRYPTION_KEY** (or FLASK_SECRET_KEY).
 - A **SHA-256 hash** of the plaintext secret is stored for integrity; decryption is verified against it.
 - Client ID and callback URL are stored in plain text (non-secret).

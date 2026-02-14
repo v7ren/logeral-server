@@ -13,7 +13,7 @@ import base64
 from typing import Optional, Dict, Any, List
 
 DB_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(DB_DIR, "genin.db")
+DB_PATH = os.path.join(DB_DIR, "logeral.db")
 
 
 def _get_connection():
@@ -69,7 +69,7 @@ def ensure_default_application() -> str:
         cur = conn.execute("SELECT id FROM applications WHERE id = 'default'")
         if cur.fetchone():
             return "default"
-        verified_secret = os.getenv("VERIFIED_LOGIN_SECRET") or os.getenv("GENIN_VERIFIED_LOGIN_SECRET") or secrets.token_urlsafe(32)
+        verified_secret = os.getenv("VERIFIED_LOGIN_SECRET") or os.getenv("logeral_VERIFIED_LOGIN_SECRET") or secrets.token_urlsafe(32)
         secret_hash = _hash_secret("sk_default_placeholder")
         conn.execute(
             """INSERT INTO applications (
@@ -213,7 +213,19 @@ def update_application(
         params.append(h)
     if google_callback_url is not None:
         updates.append("google_callback_url = ?")
-        params.append((google_callback_url or "").strip() or None)
+        raw = (google_callback_url or "").strip()
+        params.append(raw.rstrip("/") if raw else None)
+    # For hosted apps, persist the auto-generated redirect URI (unless caller passed one)
+    if google_callback_url is None:
+        will_be_hosted = oauth_mode == "hosted" if oauth_mode is not None else None
+        if will_be_hosted is None:
+            with _get_connection() as conn:
+                cur = conn.execute("SELECT oauth_mode FROM applications WHERE id = ?", (app_id,))
+                row = cur.fetchone()
+                will_be_hosted = (row[0] if row else "") == "hosted"
+        if will_be_hosted:
+            updates.append("google_callback_url = ?")
+            params.append(get_google_redirect_uri_for_app(app_id))
     if not updates:
         return True
     updates.append("updated_at = datetime('now')")
@@ -229,7 +241,7 @@ def update_application(
 
 # Fernet (AES + HMAC) for encrypting Google client secret at rest. Hash stored for integrity.
 def _fernet_key() -> bytes:
-    raw = os.getenv("GENIN_ENCRYPTION_KEY") or os.getenv("FLASK_SECRET_KEY") or "dev-encryption-key-change-in-production"
+    raw = os.getenv("logeral_ENCRYPTION_KEY") or os.getenv("FLASK_SECRET_KEY") or "dev-encryption-key-change-in-production"
     digest = hashlib.sha256(raw.encode()).digest()
     return base64.urlsafe_b64encode(digest)
 
@@ -254,6 +266,20 @@ def _decrypt_google_secret(ciphertext: str, expected_hash: Optional[str] = None)
     return plain
 
 
+def _backend_url() -> str:
+    """Base URL of this backend (no trailing slash). Used for per-app OAuth redirect URIs."""
+    url = (os.getenv("BACKEND_URL") or os.getenv("logeral_BACKEND_URL") or "").strip().rstrip("/")
+    if url:
+        return url
+    return "https://3001.v7ren.com"
+
+
+def get_google_redirect_uri_for_app(app_id: str) -> str:
+    """Per-app redirect URI for hosted OAuth. Each app gets a unique URL for Google Console."""
+    base = _backend_url()
+    return f"{base}/auth/oauth/google/callback?app={app_id}"
+
+
 def get_google_oauth_config_for_app(app: Dict[str, Any]) -> Optional[Dict[str, str]]:
     """If app uses hosted OAuth, return google config (client_id, client_secret, redirect_uri)."""
     if app.get("oauth_mode") != "hosted":
@@ -261,17 +287,27 @@ def get_google_oauth_config_for_app(app: Dict[str, Any]) -> Optional[Dict[str, s
     cid = app.get("google_client_id")
     enc = app.get("google_client_secret_enc")
     secret_hash = app.get("google_client_secret_hash")
-    url = app.get("google_callback_url")
-    if not cid or not enc or not url:
+    if not cid or not enc:
         return None
     secret = _decrypt_google_secret(enc, expected_hash=secret_hash)
     if not secret:
         return None
-    return {"client_id": cid, "client_secret": secret, "redirect_uri": url}
+    redirect_uri = get_google_redirect_uri_for_app(app["id"])
+    # Persist redirect_uri in DB if not already set (backfill for existing hosted apps)
+    if not (app.get("google_callback_url") or "").strip():
+        with _get_connection() as conn:
+            conn.execute(
+                "UPDATE applications SET google_callback_url = ?, updated_at = datetime('now') WHERE id = ?",
+                (redirect_uri, app["id"]),
+            )
+            conn.commit()
+    return {"client_id": cid, "client_secret": secret, "redirect_uri": redirect_uri}
 
 
 def list_applications(limit: int = 50) -> List[Dict[str, Any]]:
     """List all applications (for dashboard; no secrets)."""
+    from user_db import count_users
+
     _init_db()
     with _get_connection() as conn:
         cur = conn.execute(
@@ -287,5 +323,6 @@ def list_applications(limit: int = 50) -> List[Dict[str, Any]]:
             app.pop("google_client_id", None)
             app.pop("google_client_secret_enc", None)
             app.pop("google_callback_url", None)
+            app["users_count"] = count_users(app["id"])
             out.append(app)
     return out

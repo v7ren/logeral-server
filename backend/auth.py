@@ -30,13 +30,15 @@ from app_db import (
 
 try:
     from limiter import limiter
-except ImportError:
+    _has_limit = hasattr(limiter, "limit") and callable(getattr(limiter, "limit", None))
+except (ImportError, AttributeError):
     limiter = None
+    _has_limit = False
 
 
 def _rate_limit(rule: str):
-    """Apply rate limit when Flask-Limiter is installed."""
-    if limiter:
+    """Apply rate limit when Flask-Limiter (or compatible) is installed."""
+    if limiter and _has_limit:
         return limiter.limit(rule)
     return lambda f: f
 
@@ -53,9 +55,9 @@ def _env_optional(name: str, default: Optional[str] = None) -> Optional[str]:
 
 
 def _get_app_from_request() -> Optional[Dict[str, Any]]:
-    """Resolve application from X-Genin-Secret, Authorization Bearer sk_xxx, X-Genin-Client-Id (pk_xxx), or query param pk= (for redirects)."""
+    """Resolve application from X-Logeral-Secret, Authorization Bearer sk_xxx, X-Logeral-Client-Id (pk_xxx), or query param pk= (for redirects)."""
     secret = (
-        (request.headers.get("X-Genin-Secret") or "").strip()
+        (request.headers.get("X-Logeral-Secret") or "").strip()
         or (request.headers.get("Authorization") or "").replace("Bearer ", "").strip()
     )
     if secret and secret.startswith("sk_"):
@@ -63,7 +65,7 @@ def _get_app_from_request() -> Optional[Dict[str, Any]]:
         if app:
             return app
     pk = (
-        (request.headers.get("X-Genin-Client-Id") or request.headers.get("X-Genin-Publishable-Key") or "").strip()
+        (request.headers.get("X-Logeral-Client-Id") or request.headers.get("X-Logeral-Publishable-Key") or "").strip()
         or (request.args.get("pk") or "").strip()
     )
     if pk and pk.startswith("pk_"):
@@ -78,7 +80,7 @@ def google_oauth_config() -> Optional[Dict[str, str]]:
     """Google OAuth config from .env. Returns None if not configured."""
     client_id = _env_optional("GOOGLE_CLIENT_ID")
     client_secret = _env_optional("GOOGLE_CLIENT_SECRET") or _env_optional("GOOGLE_SECRET_KEY")
-    callback_url = _env_optional("GOOGLE_CALLBACK_URL") or _env_optional("GOOLE_CALLBACK_URL")
+    callback_url = (_env_optional("GOOGLE_CALLBACK_URL") or _env_optional("GOOLE_CALLBACK_URL") or "").strip().rstrip("/")
     if not all((client_id, client_secret, callback_url)):
         return None
     return {
@@ -174,10 +176,9 @@ def _google_oauth_503_message(app: Optional[Dict[str, Any]]) -> str:
         if (app.get("oauth_mode") or "byok") != "hosted":
             return (
                 "This app is BYOK in this backend's database. Either: (1) In the dashboard, set OAuth mode to Hosted, "
-                "fill Google Client ID/Secret/Callback URL, and Save. (2) If you run the backend locally: the dashboard "
-                "must talk to the same backend you use for sign-in. Set GENIN_BACKEND_URL=http://localhost:3001 in the "
-                "dashboard .env.local so Save updates this server; otherwise Save goes to the URL in GENIN_BACKEND_URL "
-                "(e.g. 3001.v7ren.com) and this local DB is never updated."
+                "fill Google Client ID and Secret, add the shown redirect URL to Google Console, and Save. (2) If you run the backend locally: the dashboard "
+                "must talk to the same backend you use for sign-in. Set logeral_BACKEND_URL=https://3001.v7ren.com in the "
+                "dashboard .env.local so Save updates this server."
             )
         # Hosted but missing something
         missing = []
@@ -185,15 +186,12 @@ def _google_oauth_503_message(app: Optional[Dict[str, Any]]) -> str:
             missing.append("Google Client ID")
         if not (app.get("google_client_secret_enc") or "").strip():
             missing.append("Google Client Secret")
-        if not (app.get("google_callback_url") or "").strip():
-            missing.append("Google Callback URL")
         if missing:
             return (
-                "Hosted Google OAuth incomplete. In the dashboard open App settings and set: "
-                + ", ".join(missing)
-                + ". Callback URL must be this backend, e.g. https://3001.v7ren.com/auth/oauth/google/callback"
+                "Hosted Google OAuth incomplete. In the dashboard open App settings and set "
+                "Google Client ID and Client Secret. The redirect URL is auto-generated per app."
             )
-        return "Hosted Google OAuth failed (e.g. secret decryption). Check GENIN_ENCRYPTION_KEY matches the key used when the secret was saved."
+        return "Hosted Google OAuth failed (e.g. secret decryption). Check Logeral_ENCRYPTION_KEY matches the key used when the secret was saved."
     if google_oauth_config():
         return "Google OAuth not configured for the resolved app."
     return "Google OAuth not configured. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_CALLBACK_URL in the backend .env, or use Hosted mode in app settings."
@@ -229,7 +227,8 @@ def auth_google():
 @auth_bp.route("/oauth/google/callback")
 def auth_google_callback():
     """Exchange code for tokens and userinfo, redirect to frontend. Uses app's hosted config or env."""
-    app_id = session.get("app_id") or ensure_default_application()
+    # Per-app redirect URLs: ?app=xxx in callback URL; else fall back to session
+    app_id = (request.args.get("app") or "").strip() or session.get("app_id") or ensure_default_application()
     app = get_application_by_id(app_id)
     cfg = get_google_oauth_config_for_app(app) if app else None
     if not cfg:
@@ -316,7 +315,7 @@ def auth_google_callback():
 
 def _verified_login_secret() -> Optional[str]:
     """Secret shared with the client app to sign verified-login tokens. Platform sets this; client gets it when registering their app."""
-    return (os.getenv("VERIFIED_LOGIN_SECRET") or os.getenv("GENIN_VERIFIED_LOGIN_SECRET") or "").strip() or None
+    return (os.getenv("VERIFIED_LOGIN_SECRET") or os.getenv("Logeral_VERIFIED_LOGIN_SECRET") or "").strip() or None
 
 
 def _b64url_encode(data: bytes) -> str:
@@ -366,7 +365,7 @@ def _is_allowed_redirect_uri(redirect_uri: str) -> bool:
 def auth_verified_login():
     """
     Platform-hosted flow: client does Google OAuth (BYOK) and sends a signed token.
-    Identify app via X-Genin-Secret or Authorization: Bearer sk_xxx. Token must be signed with that app's verified_login_secret.
+    Identify app via X-Logeral-Secret or Authorization: Bearer sk_xxx. Token must be signed with that app's verified_login_secret.
     Query: token=..., redirect_uri=...
     """
     token = (request.args.get("token") or "").strip()
@@ -426,7 +425,7 @@ def auth_verified_login():
 @_rate_limit("5 per minute")
 def auth_register():
     """
-    Register with email and password. App from X-Genin-Secret / X-Genin-Client-Id or default.
+    Register with email and password. App from X-Logeral-Secret / X-Logeral-Client-Id or default.
     """
     app = _get_app_from_request()
     app_id = app["id"] if app else ensure_default_application()
@@ -460,7 +459,7 @@ def auth_register():
 @auth_bp.route("/login", methods=["POST"])
 @_rate_limit("10 per minute")
 def auth_login():
-    """Login with email and password. App from X-Genin-Secret / X-Genin-Client-Id or default."""
+    """Login with email and password. App from X-Logeral-Secret / X-Logeral-Client-Id or default."""
     app = _get_app_from_request()
     app_id = app["id"] if app else ensure_default_application()
     data = request.get_json(force=True, silent=True) or {}

@@ -45,7 +45,7 @@ CORS(
     app,
     origins=[frontend_origin, "http://127.0.0.1:3000", "http://localhost:3000", "http://127.0.0.1:3002", "http://localhost:3002", "https://v7ren.com", "https://3001.v7ren.com", "https://3002.v7ren.com"],
     supports_credentials=True,
-    allow_headers=["Content-Type", "X-CSRF-Token", "Authorization", "X-Genin-Secret", "X-Genin-Client-Id", "X-Genin-Platform-Secret"],
+    allow_headers=["Content-Type", "X-CSRF-Token", "Authorization", "X-logeral-Secret", "X-logeral-Client-Id", "X-logeral-Platform-Secret"],
 )
 
 # CSRF: ensure token in session and set cookie; validate on state-changing requests

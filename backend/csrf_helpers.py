@@ -7,11 +7,14 @@ import secrets
 from flask import session, request
 
 # Paths that must NOT require CSRF (redirects, or cookie-based API used cross-origin where frontend can't read XSRF-TOKEN)
+# /auth/register and /auth/login are exempt so SDKs and clients can call them without fetching CSRF token first.
 CSRF_EXEMPT_PATHS = (
     "/api/pay/return",
     "/auth/oauth/google/callback",
     "/auth/logout",
     "/auth/me",
+    "/auth/register",
+    "/auth/login",
     "/v1/applications",  # exact (POST/GET list); also exempt all subpaths below
 )
 
@@ -22,7 +25,7 @@ def _is_state_changing():
 
 def _is_exempt():
     path = (request.path or "").rstrip("/")
-    # Entire /v1/applications API is authenticated by X-Genin-Platform-Secret or X-Genin-Secret (no session)
+    # Entire /v1/applications API is authenticated by X-logeral-Platform-Secret or X-logeral-Secret (no session)
     if path == "/v1/applications" or path.startswith("/v1/applications/"):
         return True
     for exempt in CSRF_EXEMPT_PATHS:
