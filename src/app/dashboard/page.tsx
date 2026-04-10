@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -200,16 +200,23 @@ const CodeBlock = ({ label, value, secret = false }: { label: string; value: str
         <code className="font-mono text-sm break-all">
           {revealed ? value : "•".repeat(Math.min(value.length, 32))}
         </code>
-      </div>
+</div>
     </div>
   );
-};
+}
 
-// --- Sidebar Component ---
+export default function DashboardPage() {
+  return (
+    <Suspense>
+      <DashboardContent />
+    </Suspense>
+  );
+}
+
 interface SidebarProps {
   selectedApp: App | null;
   onNavigateHome: () => void;
-  onNavigateApp: (app: App) => void;
+  onNavigateApp: (app: App) => Promise<void>;
   apps: App[];
 }
 
@@ -286,12 +293,10 @@ const Sidebar = ({ selectedApp, onNavigateHome, apps }: SidebarProps) => (
         </div>
         <TooltipProvider>
           <Tooltip>
-            <TooltipTrigger asChild>
-              <Link href="/">
-                <Button variant="ghost" size="icon" className="h-8 w-8 text-sidebar-foreground/60">
-                  <LogOut size={16} />
-                </Button>
-              </Link>
+            <TooltipTrigger render={<Link href="/" />}>
+              <Button variant="ghost" size="icon" className="h-8 w-8 text-sidebar-foreground/60">
+                <LogOut size={16} />
+              </Button>
             </TooltipTrigger>
             <TooltipContent>
               <p>Sign out</p>
@@ -304,7 +309,7 @@ const Sidebar = ({ selectedApp, onNavigateHome, apps }: SidebarProps) => (
 );
 
 // --- Main Dashboard ---
-export default function DashboardPage() {
+function DashboardContent() {
   const searchParams = useSearchParams();
   const [apps, setApps] = useState<App[]>([]);
   const [loading, setLoading] = useState(true);
@@ -498,10 +503,8 @@ export default function DashboardPage() {
           <div className="flex items-center gap-3">
             <TooltipProvider>
               <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon" className="text-muted-foreground">
-                    <Bell size={18} />
-                  </Button>
+                <TooltipTrigger render={<Button variant="ghost" size="icon" className="text-muted-foreground" />}>
+                  <Bell size={18} />
                 </TooltipTrigger>
                 <TooltipContent>
                   <p>Notifications</p>
@@ -730,11 +733,9 @@ export default function DashboardPage() {
                       View Docs
                     </Button>
                     <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon">
+                      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" />}>
                           <MoreHorizontal size={18} />
-                        </Button>
-                      </DropdownMenuTrigger>
+                        </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
                         <DropdownMenuSeparator />
