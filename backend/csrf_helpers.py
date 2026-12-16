@@ -1,55 +1,30 @@
-"""
-CSRF protection: double-submit cookie pattern.
-- Session stores csrf_token; same value in cookie XSRF-TOKEN (readable by JS so frontend can send in header).
-- State-changing requests (POST/PUT/PATCH/DELETE) must send header X-CSRF-Token matching session.
-"""
+"""CSRF check: state-changing requests must echo the session's token in X-CSRF-Token."""
 import secrets
-from flask import session, request
 
-# Paths that must NOT require CSRF (redirects, or cookie-based API used cross-origin where frontend can't read XSRF-TOKEN)
-# /auth/register and /auth/login are exempt so SDKs and clients can call them without fetching CSRF token first.
-CSRF_EXEMPT_PATHS = (
-    "/api/pay/return",
-    "/auth/oauth/google/callback",
-    "/auth/logout",
-    "/auth/me",
-    "/auth/register",
-    "/auth/login",
-    "/v1/applications",  # exact (POST/GET list); also exempt all subpaths below
-)
+from flask import request, session
+
+# These only act on application/json bodies, so a cross-site caller needs a CORS preflight.
+# Logout has no body; the worst a forged call can do is sign the user out.
+EXEMPT_PATHS = {"/auth/login", "/auth/register", "/auth/logout", "/auth/me"}
 
 
-def _is_state_changing():
-    return request.method in ("POST", "PUT", "PATCH", "DELETE")
+def _is_exempt() -> bool:
+    # /v1/applications authenticates with a secret header, not the session.
+    path = request.path.rstrip("/")
+    return path in EXEMPT_PATHS or path == "/v1/applications" or path.startswith("/v1/applications/")
 
 
-def _is_exempt():
-    path = (request.path or "").rstrip("/")
-    # Entire /v1/applications API is authenticated by X-logeral-Platform-Secret or X-logeral-Secret (no session)
-    if path == "/v1/applications" or path.startswith("/v1/applications/"):
-        return True
-    for exempt in CSRF_EXEMPT_PATHS:
-        if path == exempt.rstrip("/") or path.endswith(exempt):
-            return True
-    return False
-
-
-def ensure_csrf_token_in_session():
-    """Ensure session has a csrf_token (for GET /api/csrf-token and after_request cookie)."""
-    if "csrf_token" not in session or not session["csrf_token"]:
+def ensure_csrf_token_in_session() -> str:
+    if not session.get("csrf_token"):
         session["csrf_token"] = secrets.token_hex(32)
     return session["csrf_token"]
 
 
 def validate_csrf():
-    """
-    Return None if CSRF check passes, else (response_dict, status_code).
-    Call this in before_request for state-changing requests when not exempt.
-    """
-    if not _is_state_changing() or _is_exempt():
+    """Return an error response, or None when the request may proceed."""
+    if request.method not in ("POST", "PUT", "PATCH", "DELETE") or _is_exempt():
         return None
-    token_from_header = (request.headers.get("X-CSRF-Token") or "").strip()
-    token_in_session = (session.get("csrf_token") or "").strip()
-    if not token_in_session or not token_from_header or not secrets.compare_digest(token_from_header, token_in_session):
-        return ({"error": "Invalid or missing CSRF token"}, 403)
+    sent = request.headers.get("X-CSRF-Token", "")
+    if not secrets.compare_digest(sent.encode(), session["csrf_token"].encode()):
+        return {"error": "Invalid or missing CSRF token"}, 403
     return None
