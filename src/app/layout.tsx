@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Logeral — Auth platform",
-  description: "Logeral platform server: dashboard and auth management",
+  title: "Logeral dashboard",
+  description: "Manage applications and their sign-in settings",
 };
 
 export default function RootLayout({

@@ -1,61 +1,70 @@
-# Logeral-server
+# logeral-server
 
-**Logeral platform**: Next.js app + core auth backend (Clerk-style). Run this as the auth provider; user projects use `Logeral-auth` and point here.
+A small self-hosted auth server for several apps at once. Each app gets its own API keys and its own user database.
 
-- **`backend/`** — Core LogeralAuth server (Flask, SQLite): applications (API keys), session, user DB per app, `/auth/*`, `/v1/applications`.
-- **`src/`** — Platform UI: dashboard to create applications (get **pk_** / **sk_** keys), choose **BYOK** or **Hosted** OAuth, and store Google credentials per app.
+- `backend/`: Flask and SQLite. Email and password login, Google OAuth, cookie sessions.
+- `src/`: Next.js dashboard for creating apps and setting up their Google sign-in.
 
-## Quick run (full platform)
+The client SDK and an example app are in [logeral-client](https://github.com/v7ren/logeral-client).
 
-See **[RUN.md](./RUN.md)** for step-by-step setup. Then from `Logeral-server`:
+> **Experimental.** This has not had a security audit. Read [Limits](#limits) before using it for real users.
+
+## Run it locally
+
+You need Python 3.10+ and Node 20.9+.
 
 ```bash
 npm install
+pip install -r backend/requirements.txt
+cp backend/.env.example backend/.env
+cp .env.example .env.local
+```
+
+Fill in:
+
+| File | Variable | Value |
+|------|----------|-------|
+| `backend/.env` | `FLASK_SECRET_KEY` | `openssl rand -hex 32` |
+| `backend/.env` and `.env.local` | `LOGERAL_PLATFORM_SECRET` | another random string, the same in both |
+| `.env.local` | `DASHBOARD_PASSWORD` | the password for the dashboard |
+
+Then start both:
+
+```bash
 npm run dev:all
 ```
 
-- Backend: https://3001.v7ren.com  
-- Dashboard: https://3002.v7ren.com (production) or http://localhost:3002 (local)  
+The backend runs on http://localhost:3001 and the dashboard on http://localhost:3002. The browser asks for a login: leave the username empty and enter `DASHBOARD_PASSWORD`.
 
-See [docs/DOMAINS.md](../docs/DOMAINS.md) for the three-domain setup (v7ren.com, 3001.v7ren.com, 3002.v7ren.com).
+Run the backend tests with `cd backend && python -m unittest`.
 
-## Setup (manual)
+## Google sign-in
 
-### Next.js (platform UI)
+Choose a mode per app in the dashboard.
 
-```bash
-npm install
-cp .env.example .env.local
-# Edit .env.local: Logeral_BACKEND_URL, Logeral_PLATFORM_SECRET
-npm run dev
-```
+- **Bring your own keys**: your app holds the Google credentials and runs the OAuth flow. It then sends the user to `/auth/verified-login` with a token signed with the app's verified login secret. The SDK does this for you.
+- **Hosted**: this server holds the Google credentials, encrypted with Fernet, and runs the flow. Add the redirect URI shown in the dashboard to your Google OAuth client.
 
-Runs at [https://3002.v7ren.com](https://3002.v7ren.com) (production) or http://localhost:3002 (local).
+## Deploying
 
-### Backend (core auth server)
+- Run the backend with a WSGI server, for example `gunicorn --chdir backend app:app`. `python app.py` is for development.
+- Serve everything over HTTPS and set `COOKIE_SECURE=1`.
+- Your app and this server must share a parent domain, such as `app.example.com` and `auth.example.com` with `COOKIE_DOMAIN=.example.com`. Otherwise your app's server never receives the session cookie.
+- Set `BACKEND_URL` and `FRONTEND_URL`, and list any other frontends in `ALLOWED_ORIGINS`.
+- Behind a reverse proxy, set `PROXY_COUNT`, or all visitors share one rate limit.
+- Back up the `.db` files and your `.env`. Without the encryption key, stored Google secrets are lost.
 
-```bash
-cd backend
-pip install -r requirements.txt
-cp .env.example .env
-# Edit .env: FLASK_SECRET_KEY, FRONTEND_URL, Logeral_PLATFORM_SECRET, optional Logeral_ENCRYPTION_KEY, GOOGLE_*
-python app.py
-```
+All settings are described in [`backend/.env.example`](backend/.env.example).
 
-Backend runs at **https://3001.v7ren.com**. User apps set `NEXT_PUBLIC_AUTH_BASE_URL` to this URL.
+## Limits
 
-## Scripts
+- Registration does not verify the email address. Someone can register an address they don't own, and if the real owner later signs in with Google, both share that account. Don't rely on the email of a password account.
+- There is no password reset.
+- Hosted Google sign-in always returns to `FRONTEND_URL`, so it suits one frontend per server. Bring your own keys works with several.
+- Sessions live in signed cookies for seven days. Logging out clears the cookie but cannot revoke a stolen one, and neither does changing the password.
+- API keys cannot be rotated.
+- Rate limits are counted per process.
 
-- `npm run dev` — Next.js development server
-- `npm run build` — Production build
-- `npm run start` — Run production Next.js server
-- `npm run lint` — ESLint
-- `npm run backend` — Run Flask backend from repo root
-- `npm run dev:all` — Run backend + Next.js (concurrently)
+## License
 
-## Clerk-style flow
-
-1. **Dashboard** (`/dashboard`): Create an application → you get **publishable key** (`pk_xxx`), **secret key** (`sk_xxx`), and **verified login secret** (for BYOK). Save them; the secret is shown once.
-2. **BYOK (Bring your own keys)**: In app settings, leave OAuth mode as BYOK. Put `Logeral_PUBLISHABLE_KEY`, `Logeral_VERIFIED_LOGIN_SECRET`, and your Google OAuth keys in the **user's app** .env. The user's app does Google OAuth and sends a signed token to `/auth/verified-login?pk=pk_xxx`.
-3. **Hosted OAuth**: In app settings, set OAuth mode to Hosted and add Google Client ID, Secret, and Callback URL. Logeral stores the secret **encrypted** (Fernet) and a **SHA-256 hash** for integrity; the backend runs Google OAuth for that app when you use `/auth/google?pk=pk_xxx`.
-4. **User's app** (Logeral-auth): Set `NEXT_PUBLIC_AUTH_BASE_URL` to this backend, `Logeral_PUBLISHABLE_KEY` to `pk_xxx`, and `Logeral_VERIFIED_LOGIN_SECRET` to the value from the dashboard. For login/register, the client sends `X-Logeral-Client-Id: pk_xxx` so the backend scopes the session to that application.
+[MIT](LICENSE)
